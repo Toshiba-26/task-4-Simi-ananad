@@ -1,0 +1,101 @@
+#!/bin/bash
+# pci_cleanup.sh - Safe log cleanup script for PCI compliance
+# Must be run as root
+
+set -euo pipefail
+
+# -----------------------------
+# 1. Ensure script is run as root
+# -----------------------------
+if [[ $EUID -ne 0 ]]; then
+  echo "ERROR: This script must be run as root."
+  exit 1
+fi
+
+# -----------------------------
+# 2. Create /pci_cleanup_test.txt
+# -----------------------------
+TEST_FILE="/pci_cleanup_test.txt"
+echo "Linux" > "$TEST_FILE"
+chmod 777 "$TEST_FILE"
+echo "[INFO] Created $TEST_FILE with 777 permissions."
+
+# -----------------------------
+# 3. Directories to search
+# -----------------------------
+LOG_DIRS=(
+  "/var/log"
+  "/var/log/httpd"
+  "/var/log/nginx"
+  "/opt/app/logs"
+)
+
+echo "[INFO] Searching directories:"
+printf ' - %s\n' "${LOG_DIRS[@]}"
+echo
+
+# -----------------------------
+# 4. Collect matching file list
+# -----------------------------
+echo "[INFO] Scanning for files containing the string: Linux"
+
+MATCHED_FILES=$(grep -lir "Linux" "${LOG_DIRS[@]}" 2>/dev/null || true)
+
+if [[ -z "$MATCHED_FILES" ]]; then
+  echo "[INFO] No files containing 'Linux' found. Exiting safely."
+  exit 0
+fi
+
+echo "[INFO] The following files contain the text 'Linux':"
+echo "----------------------------------------------------"
+echo "$MATCHED_FILES"
+echo "----------------------------------------------------"
+echo
+
+# -----------------------------
+# 5. Filter only regular files
+# -----------------------------
+SAFE_DELETE_LIST=()
+
+while IFS= read -r file; do
+  if [[ -f "$file" ]]; then
+    SAFE_DELETE_LIST+=("$file")
+  fi
+done <<< "$MATCHED_FILES"
+
+if [[ ${#SAFE_DELETE_LIST[@]} -eq 0 ]]; then
+  echo "[INFO] No regular files found to delete. Exiting."
+  exit 0
+fi
+
+echo "[INFO] Regular files eligible for deletion:"
+printf ' - %s\n' "${SAFE_DELETE_LIST[@]}"
+echo
+
+# -----------------------------
+# 6. Confirm before deletion
+# -----------------------------
+read -p "Are you sure you want to delete ONLY these files? (yes/no): " answer
+
+if [[ "$answer" != "yes" ]]; then
+  echo "[INFO] Operation cancelled. No files deleted."
+  exit 0
+fi
+
+# -----------------------------
+# 7. Delete files safely
+# -----------------------------
+echo "[INFO] Deleting files..."
+for file in "${SAFE_DELETE_LIST[@]}"; do
+  rm -f -- "$file"
+done
+
+echo "[SUCCESS] All matching regular files deleted safely."
+exit 0
+
+
+
+##Commands
+nano pci_cleanup.sh
+chmod +x pci_cleanup.sh
+sudo ./pci_cleanup.sh
